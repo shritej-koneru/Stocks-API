@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, ForeignKey, Index
+from sqlalchemy import create_engine, Column, Integer, String, Float, DateTime, Text, ForeignKey, Index, inspect
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
@@ -32,7 +32,7 @@ class Stock(Base):
     __tablename__ = "stocks"
     
     id = Column(Integer, primary_key=True, index=True)
-    symbol = Column(String(20), unique=True, index=True, nullable=False)
+    symbol = Column(String(20), index=True, nullable=False)
     exchange = Column(String(20), nullable=False)
     name = Column(String(255))
     sector = Column(String(100))
@@ -48,9 +48,9 @@ class Stock(Base):
     price_history = relationship("PriceHistory", back_populates="stock", cascade="all, delete-orphan")
     indicator_cache = relationship("IndicatorCache", back_populates="stock", cascade="all, delete-orphan")
     
-    # Composite index for symbol + exchange queries
+    # A symbol is unique per exchange
     __table_args__ = (
-        Index('idx_symbol_exchange', 'symbol', 'exchange'),
+        Index('idx_symbol_exchange', 'symbol', 'exchange', unique=True),
     )
     
     def __repr__(self):
@@ -158,7 +158,20 @@ class MarketSnapshot(Base):
 def init_db():
     """Initialize database - create all tables"""
     Base.metadata.create_all(bind=engine)
+    _migrate_stock_indexes()
     print("✅ Database initialized successfully")
+
+
+def _migrate_stock_indexes():
+    """Rebuild the stocks indexes if the database still has symbol unique on its own"""
+    # ponytail: one-off startup check; move to Alembic if the schema changes again
+    old = any(i["name"] == "ix_stocks_symbol" and i["unique"]
+              for i in inspect(engine).get_indexes("stocks"))
+    if old:
+        with engine.begin() as connection:  # one transaction (SQLite and PostgreSQL)
+            for index in Stock.__table__.indexes:
+                index.drop(connection, checkfirst=True)
+                index.create(connection)
 
 
 def drop_db():

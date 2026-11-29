@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
 from contextlib import asynccontextmanager
 import time
 from datetime import datetime
@@ -68,7 +69,10 @@ async def lifespan(app: FastAPI):
 
 
 # Initialize rate limiter
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(
+    key_func=get_remote_address,
+    default_limits=[f"{config.RATE_LIMIT_PER_MINUTE}/minute"],  # routes without their own limit
+)
 
 # Create FastAPI app
 app = FastAPI(
@@ -83,6 +87,7 @@ app = FastAPI(
 # Add rate limiter to app state
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)  # added before CORS so 429s still get CORS headers
 
 # CORS configuration
 app.add_middleware(
@@ -90,10 +95,11 @@ app.add_middleware(
     allow_origins=["*"] if config.is_development else [
         "http://localhost:5000",
         "http://localhost:5173",
-        "https://*.onrender.com",
-        "https://*.vercel.app"
     ],
-    allow_credentials=True,
+    # allow_origins matches literally, so wildcard subdomains need a regex
+    allow_origin_regex=None if config.is_development else r"https://[a-z0-9-]+\.(onrender\.com|vercel\.app)",
+    # no cookies or auth, and anyone can register a subdomain on these hosts
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -146,6 +152,7 @@ def read_root(request: Request):
 
 # Health check endpoint (for UptimeRobot and Render)
 @app.get("/health", tags=["monitoring"])
+@limiter.exempt
 def health_check():
     """
     Health check endpoint
@@ -198,16 +205,13 @@ def fetch_stock_legacy(request: Request, ticker: str, exchange: str):
     
     ⚠️ Deprecated: Use /api/v1/stocks/{symbol}/quote instead
     """
-    try:
-        result = get_stock_price(ticker.upper(), exchange.upper())
-        
-        if "error" in result:
-            raise HTTPException(status_code=404, detail=result["error"])
-        
-        logger.warning(f"Legacy endpoint used: {ticker}:{exchange}")
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    result = get_stock_price(ticker.upper(), exchange.upper())
+
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+
+    logger.warning(f"Legacy endpoint used: {ticker}:{exchange}")
+    return result
 
 
 # Include routers with rate limiting
