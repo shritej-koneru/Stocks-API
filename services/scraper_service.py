@@ -216,10 +216,12 @@ class ScraperService:
         days: int = 30
     ) -> Dict[str, Any]:
         """
-        Get historical price data from database
-        
+        Get daily OHLCV candles from Yahoo Finance (Google has no history).
+
+        Saved quote snapshots are deliberately not used: they are not daily candles.
+
         Args:
-            db: Database session
+            db: Database session (unused)
             symbol: Stock symbol
             exchange: Exchange code
             days: Number of days to fetch (default 30)
@@ -232,52 +234,30 @@ class ScraperService:
                 "data": [{"t": timestamp, "o": open, "h": high, "l": low, "c": close, "v": volume}]
             }
         """
-        from datetime import timedelta
-        
-        stock = db.query(Stock).filter(
-            Stock.symbol == symbol.upper(),
-            Stock.exchange == exchange.upper()
-        ).first()
-        
-        if not stock:
-            return {"error": "Stock not found in database"}
-        
-        # Get price history for the specified period
-        cutoff_date = datetime.utcnow() - timedelta(days=days)
-        
-        price_records = db.query(PriceHistory).filter(
-            PriceHistory.stock_id == stock.id,
-            PriceHistory.timestamp >= cutoff_date
-        ).order_by(PriceHistory.timestamp.asc()).all()
-        
-        if not price_records:
-            return {
-                "symbol": symbol,
-                "exchange": exchange,
-                "interval": "1d",
-                "data": [],
-                "message": "No historical data available yet. Data will accumulate as the scraper runs."
-            }
-        
-        # Format data for response
-        data = []
-        for record in price_records:
-            data.append({
-                "t": record.timestamp.isoformat() + "Z",
-                "o": record.open,
-                "h": record.high,
-                "l": record.low,
-                "c": record.close,
-                "v": record.volume
-            })
-        
-        return {
+        symbol, exchange = symbol.upper(), exchange.upper()
+        cache_id = f"{symbol}:{exchange}"
+        cached = cache_manager.get_historical(cache_id, "1d", str(days))
+        if cached:
+            return cached
+
+        candles = get_scraper("yahoo").get_historical_data(symbol, exchange, days)
+        data = [
+            {"t": f"{c['date']}T00:00:00Z", "o": c["open"], "h": c["high"],
+             "l": c["low"], "c": c["close"], "v": c["volume"]}
+            for c in candles or [] if c["close"] is not None
+        ]
+        if not data:
+            return {"error": f"No historical data available for {symbol}:{exchange}"}
+
+        result = {
             "symbol": symbol,
             "exchange": exchange,
             "interval": "1d",
             "data": data,
             "count": len(data)
         }
+        cache_manager.set_historical(cache_id, "1d", str(days), result)
+        return result
 
 
 # Global service instance

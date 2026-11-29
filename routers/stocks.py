@@ -56,10 +56,7 @@ def get_stock_history(
     db: Session = Depends(get_db)
 ):
     """
-    Get historical OHLCV data from database
-    
-    Note: Historical data accumulates as the API scrapes prices over time.
-    For immediate use, data may be limited.
+    Get daily OHLCV history from Yahoo Finance (cached)
     """
     logger.info(f"History request: {symbol}:{exchange} ({days} days)")
     

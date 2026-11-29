@@ -11,4 +11,4 @@ pandas==2.2.3
 numpy==2.0.2
 loguru==0.7.2
 psycopg2-binary==2.9.10
-yfinance==0.2.48
+yfinance==1.8.0

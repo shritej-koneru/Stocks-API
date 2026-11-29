@@ -7,6 +7,9 @@ RUN python --version
 # Set working directory
 WORKDIR /app
 
+# Deployed images run in production mode (a host env var still overrides this)
+ENV ENVIRONMENT=production
+
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
     gcc \
