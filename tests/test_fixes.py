@@ -182,3 +182,24 @@ def test_dashboard_page_is_served():
 
     assert response.status_code == 200
     assert "Stocks-API Dashboard" in response.text
+
+
+def test_yahoo_quote_uses_chart_data_when_info_is_blocked():
+    import pandas as pd
+    from services.scrapers.yahoo_scraper import YahooFinanceScraper
+
+    class Ticker:
+        history_metadata = {"longName": "Apple Inc.", "currency": "USD"}
+
+        @property
+        def info(self):
+            raise RuntimeError("401 Invalid Crumb")
+
+        def history(self, **kwargs):
+            return pd.DataFrame({"Close": [100.0, 110.0], "Volume": [5, 7]})
+
+    scraper = YahooFinanceScraper()
+    scraper._yf = type("YF", (), {"Ticker": staticmethod(lambda symbol: Ticker())})
+    quote = scraper.get_stock_quote("AAPL", "NASDAQ")
+    assert (quote["price"], quote["previous_close"], quote["change"], quote["volume"]) == (110.0, 100.0, 10.0, 7)
+    assert scraper.get_stock_profile("AAPL", "NASDAQ")["name"] == "Apple Inc."

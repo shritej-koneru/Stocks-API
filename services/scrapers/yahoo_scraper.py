@@ -48,6 +48,44 @@ class YahooFinanceScraper(BaseScraper):
         
         return value
     
+    def _info_from_chart(self, ticker: Any) -> Dict[str, Any]:
+        """Build quote/profile fields from the chart endpoint.
+
+        Yahoo answers ticker.info with 401 from many cloud hosts; price history still works.
+        """
+        hist = ticker.history(period="5d")
+        if hist.empty:
+            return {}
+        rows = hist.dropna(subset=["Close"])
+        if rows.empty:
+            return {}
+        meta = ticker.history_metadata or {}
+        price = float(meta.get("regularMarketPrice") or rows["Close"].iloc[-1])
+        info = {
+            "currentPrice": price,
+            "regularMarketVolume": meta.get("regularMarketVolume") or rows["Volume"].iloc[-1],
+            "longName": meta.get("longName"),
+            "shortName": meta.get("shortName"),
+            "currency": meta.get("currency"),
+        }
+        if len(rows) > 1:
+            previous = float(rows["Close"].iloc[-2])
+            info["regularMarketPreviousClose"] = previous
+            info["regularMarketChange"] = price - previous
+            info["regularMarketChangePercent"] = (price - previous) / previous * 100
+        return info
+
+    def _get_info(self, ticker: Any) -> Dict[str, Any]:
+        """ticker.info, filled from the chart endpoint when Yahoo withholds it"""
+        try:
+            info = ticker.info or {}
+        except Exception as e:
+            logger.warning(f"[Yahoo] ticker.info failed: {e}")
+            info = {}
+        if info.get("currentPrice") or info.get("regularMarketPrice"):
+            return info
+        return {**info, **self._info_from_chart(ticker)}
+
     def get_stock_quote(self, symbol: str, exchange: str) -> Optional[Dict[str, Any]]:
         """Get current stock quote from Yahoo Finance"""
         try:
@@ -57,7 +95,7 @@ class YahooFinanceScraper(BaseScraper):
             logger.info(f"[Yahoo] Fetching quote: {symbol}:{exchange} → {yahoo_symbol}")
             
             ticker = self._yf.Ticker(yahoo_symbol)
-            info = ticker.info
+            info = self._get_info(ticker)
             
             # Check if we got valid data
             if not info or "regularMarketPrice" not in info and "currentPrice" not in info:
@@ -116,7 +154,7 @@ class YahooFinanceScraper(BaseScraper):
             logger.info(f"[Yahoo] Fetching profile: {symbol}:{exchange} → {yahoo_symbol}")
             
             ticker = self._yf.Ticker(yahoo_symbol)
-            info = ticker.info
+            info = self._get_info(ticker)
             
             if not info:
                 logger.error(f"[Yahoo] No profile data available for {yahoo_symbol}")
