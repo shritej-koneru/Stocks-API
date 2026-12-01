@@ -77,17 +77,17 @@ class CacheManager:
         self.historical_cache[key] = data
         logger.debug(f"Cache SET: historical for {key}")
     
-    def get_indicator(self, symbol: str, indicator_type: str, period: int, interval: str = "1d") -> Optional[dict]:
+    def get_indicator(self, symbol: str, exchange: str, indicator_type: str, period: int, interval: str = "1d") -> Optional[dict]:
         """Get cached indicator data"""
-        key = f"{symbol}:{indicator_type}:{period}:{interval}"
+        key = f"{symbol.upper()}:{exchange.upper()}:{indicator_type}:{period}:{interval}"
         value = self.indicator_cache.get(key)
         if value:
             logger.debug(f"Cache HIT: indicator for {key}")
         return value
     
-    def set_indicator(self, symbol: str, indicator_type: str, period: int, interval: str, data: dict):
+    def set_indicator(self, symbol: str, exchange: str, indicator_type: str, period: int, interval: str, data: dict):
         """Cache indicator data"""
-        key = f"{symbol}:{indicator_type}:{period}:{interval}"
+        key = f"{symbol.upper()}:{exchange.upper()}:{indicator_type}:{period}:{interval}"
         self.indicator_cache[key] = data
         logger.debug(f"Cache SET: indicator for {key}")
     

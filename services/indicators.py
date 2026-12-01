@@ -2,12 +2,11 @@
 import pandas as pd
 import numpy as np
 from typing import List, Dict, Any, Optional
-from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 from loguru import logger
 
-from database import Stock, PriceHistory, IndicatorCache
 from services.cache_manager import cache_manager
+from services.scraper_service import scraper_service
 import json
 
 
@@ -16,39 +15,17 @@ class IndicatorService:
     
     @staticmethod
     def get_price_dataframe(db: Session, symbol: str, exchange: str, days: int = 365) -> Optional[pd.DataFrame]:
-        """Get price history as pandas DataFrame"""
-        stock = db.query(Stock).filter(
-            Stock.symbol == symbol.upper(),
-            Stock.exchange == exchange.upper()
-        ).first()
+        """Get daily price history as pandas DataFrame"""
+        history = scraper_service.get_historical_data(db, symbol, exchange, days)
         
-        if not stock:
+        if "error" in history:
             return None
         
-        cutoff_date = datetime.utcnow() - timedelta(days=days)
-        
-        price_records = db.query(PriceHistory).filter(
-            PriceHistory.stock_id == stock.id,
-            PriceHistory.timestamp >= cutoff_date
-        ).order_by(PriceHistory.timestamp.asc()).all()
-        
-        if not price_records:
-            return None
-        
-        # Convert to DataFrame
-        data = []
-        for record in price_records:
-            data.append({
-                'timestamp': record.timestamp,
-                'open': record.open,
-                'high': record.high,
-                'low': record.low,
-                'close': record.close,
-                'volume': record.volume
-            })
-        
-        df = pd.DataFrame(data)
-        df['timestamp'] = pd.to_datetime(df['timestamp'])
+        df = pd.DataFrame(history["data"]).rename(columns={
+            "t": "timestamp", "o": "open", "h": "high", "l": "low", "c": "close", "v": "volume"
+        })
+        # naive timestamps: the formatting below appends "Z"
+        df['timestamp'] = pd.to_datetime(df['timestamp']).dt.tz_localize(None)
         df.set_index('timestamp', inplace=True)
         
         return df
@@ -135,7 +112,7 @@ class IndicatorService:
             }
         """
         # Check cache first
-        cached = cache_manager.get_indicator(symbol, indicator_type, period, interval)
+        cached = cache_manager.get_indicator(symbol, exchange, indicator_type, period, interval)
         if cached:
             logger.debug(f"Cache hit for {symbol} {indicator_type}-{period}")
             return cached
@@ -219,7 +196,7 @@ class IndicatorService:
                 return {"error": f"Unknown indicator type: {indicator_type}"}
             
             # Cache the result
-            cache_manager.set_indicator(symbol, indicator_type, period, interval, result)
+            cache_manager.set_indicator(symbol, exchange, indicator_type, period, interval, result)
             
             logger.success(f"Calculated {indicator_type}-{period} for {symbol}:{exchange}")
             return result

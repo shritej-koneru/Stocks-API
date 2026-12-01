@@ -7,7 +7,7 @@ A full-featured stock analytics API providing real-time quotes, historical data,
 - ✅ **Dual Data Sources** - Google Finance (web scraping) + Yahoo Finance (yfinance library)
 - ✅ **Automatic Fallback** - If one source fails, automatically tries the alternate
 - ✅ **Real-time Stock Quotes** - Current prices with change %, volume, and market data
-- ✅ **Historical Data** - OHLCV time series stored in database
+- ✅ **Historical Data** - Daily OHLCV candles from Yahoo Finance
 - ✅ **Technical Indicators** - SMA, EMA, RSI, MACD, Bollinger Bands
 - ✅ **Chart-Ready Endpoints** - JSON optimized for Chart.js and TradingView
 - ✅ **Stock Comparison** - Side-by-side analysis of multiple stocks
@@ -50,7 +50,7 @@ EquiAlert Stock API
 
 - **FastAPI** 0.128.0 - Modern async web framework
 - **SQLAlchemy** 2.0.25 - ORM for database operations
-- **yfinance** 1.1.0 - Yahoo Finance API wrapper (lazy loaded)
+- **yfinance** 1.8.0 - Yahoo Finance API wrapper (lazy loaded)
 - **Pandas** 2.2.0 - Data manipulation for indicators
 - **NumPy** 1.26.3 - Numerical computations
 - **Loguru** 0.7.2 - Structured logging
@@ -310,6 +310,8 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+To run the offline tests: `pip install pytest httpx`, then `python -m pytest tests`.
+
 4. **Setup environment:**
 ```bash
 cp .env.example .env
@@ -338,7 +340,7 @@ The API will be available at `http://localhost:8000`
 - **Local**: Uses SQLite (`stock_data.db`)
 - **Production**: Uses PostgreSQL (configured via `DATABASE_URL`)
 
-Historical data accumulates as the API runs. The scraper stores each price fetch in the database.
+History, charts and indicators use daily candles from Yahoo Finance. Each fetched quote is also saved in the database as a snapshot.
 
 ## 📦 Deployment to Render
 
@@ -517,7 +519,7 @@ function StockQuote() {
 - **Cache Type**: In-memory (cachetools)
 
 ### Rate Limiting
-- **General Endpoints**: 60 requests/minute per IP
+- **General Endpoints** (including `/api/v1`): 60 requests/minute per IP per endpoint (`RATE_LIMIT_PER_MINUTE`); `/health` is exempt
 - **Metrics Endpoint**: 30 requests/minute per IP
 - **Implementation**: slowapi middleware
 
