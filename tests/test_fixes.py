@@ -161,3 +161,14 @@ def test_production_cors_rejects_other_origins(origin):
 def test_docker_image_runs_in_production_mode():
     with open("Dockerfile", encoding="utf-8") as f:
         assert "ENV ENVIRONMENT=production" in f.read()
+
+
+def test_google_profile_without_company_name_fails_so_yahoo_is_used(monkeypatch):
+    from types import SimpleNamespace
+    from services.scrapers.google_scraper import GoogleFinanceScraper
+
+    scraper = GoogleFinanceScraper()
+    page = SimpleNamespace(text="<html><h1>Finance</h1></html>")
+    monkeypatch.setattr(scraper, "_make_request", lambda *a, **k: page)
+
+    assert scraper.get_stock_profile("AAPL", "NASDAQ") is None

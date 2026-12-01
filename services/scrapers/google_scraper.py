@@ -231,14 +231,11 @@ class GoogleFinanceScraper(BaseScraper):
         except:
             pass
         
+        # The page's h1 is a generic "Finance", not the company. Without the name
+        # element, fail so the caller falls back to Yahoo.
         if not name:
-            try:
-                h1 = soup.find("h1")
-                if h1:
-                    name = h1.text.strip()
-            except:
-                pass
-        
+            return None
+
         # Extract sector/industry
         sector = None
         industry = None
