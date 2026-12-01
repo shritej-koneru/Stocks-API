@@ -172,3 +172,13 @@ def test_google_profile_without_company_name_fails_so_yahoo_is_used(monkeypatch)
     monkeypatch.setattr(scraper, "_make_request", lambda *a, **k: page)
 
     assert scraper.get_stock_profile("AAPL", "NASDAQ") is None
+
+
+def test_dashboard_page_is_served():
+    from fastapi.testclient import TestClient
+    from api import app
+
+    response = TestClient(app).get("/dashboard")
+
+    assert response.status_code == 200
+    assert "Stocks-API Dashboard" in response.text

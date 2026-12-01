@@ -59,6 +59,10 @@ EquiAlert Stock API
 - **Beautiful Soup 4** 4.14.3 - HTML parsing (Google Finance)
 - **Uvicorn** 0.40.0 - ASGI server
 
+## Web Dashboard
+
+Open `/dashboard` to search a stock and see its quote, company details and daily closing price chart (30 days, 90 days or 1 year).
+
 ## 📚 API Endpoints
 
 ### Core Endpoints

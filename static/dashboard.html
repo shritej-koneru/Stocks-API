@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stocks-API Dashboard</title>
+<style>
+  :root { color-scheme: dark; --card: #151b2b; --line: #28324a; --muted: #93a0bd; --up: #34d399; --down: #f87171; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #0b0f19; color: #e8ecf5; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px; }
+  h1 { margin: 0 0 4px; font-size: 28px; }
+  p { margin: 0; color: var(--muted); }
+  form { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 16px; align-items: end; }
+  label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  input, select, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+  button { background: #2563eb; border-color: #2563eb; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 16px; }
+  .price { font-size: 40px; font-weight: 700; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin: 16px 0 0; }
+  dt { font-size: 13px; color: var(--muted); } dd { margin: 0; font-weight: 600; }
+  svg { width: 100%; height: 260px; display: block; margin-top: 8px; }
+  .axis { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+  footer { margin-top: 24px; font-size: 13px; color: var(--muted); }
+  a { color: #93c5fd; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stocks-API Dashboard</h1>
+  <p>Search a stock to see its quote, company details and price history.</p>
+
+  <form id="search">
+    <label>Symbol <input id="symbol" value="AAPL" required maxlength="20" autocomplete="off"></label>
+    <label>Exchange
+      <select id="exchange"><option>NASDAQ</option><option>NYSE</option><option>NSE</option><option>BSE</option></select>
+    </label>
+    <label>Range
+      <select id="days"><option value="30">30 days</option><option value="90" selected>90 days</option><option value="365">1 year</option></select>
+    </label>
+    <button id="go">Search</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+
+  <section id="quote" class="card" hidden>
+    <p id="name"></p>
+    <div><span id="price" class="price"></span> <strong id="change"></strong></div>
+    <dl>
+      <div><dt>Previous close</dt><dd id="prev"></dd></div>
+      <div><dt>Volume</dt><dd id="volume"></dd></div>
+      <div><dt>Sector</dt><dd id="sector"></dd></div>
+      <div><dt>Market cap</dt><dd id="cap"></dd></div>
+    </dl>
+  </section>
+
+  <section id="chart" class="card" hidden>
+    <strong id="chartTitle"></strong>
+    <svg id="svg" viewBox="0 0 900 260" preserveAspectRatio="none" role="img" aria-labelledby="chartTitle">
+      <path id="line" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+    </svg>
+    <div class="axis"><span id="from"></span><span id="range"></span><span id="to"></span></div>
+  </section>
+
+  <footer>Data comes from public sources and may be delayed or wrong. Not financial advice. <a href="/docs">API docs</a></footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const num = (v, digits = 2) => v == null ? "-" : Number(v).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const compact = (v) => v == null ? "-" : Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(v);
+
+async function getJson(url) {
+  const res = await fetch(url);
+  if (res.status === 429) throw new Error("Too many requests. Wait a minute and try again.");
+  if (!res.ok) throw new Error("No data found. Check the symbol and exchange.");
+  return res.json();
+}
+
+function drawChart(rows) {
+  const closes = rows.map((r) => r.c);
+  const min = Math.min(...closes), max = Math.max(...closes);
+  const x = (i) => (i / (closes.length - 1)) * 900;
+  const y = (v) => 250 - ((v - min) / ((max - min) || 1)) * 240;
+  $("line").setAttribute("d", closes.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" "));
+  $("line").setAttribute("stroke", closes.at(-1) >= closes[0] ? "var(--up)" : "var(--down)");
+  $("from").textContent = rows[0].t.slice(0, 10);
+  $("to").textContent = rows.at(-1).t.slice(0, 10);
+  $("range").textContent = "Low " + num(min) + " / High " + num(max);
+}
+
+$("search").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const symbol = $("symbol").value.trim().toUpperCase();
+  if (!symbol) return;
+  const days = $("days").value;
+  const base = "/api/v1/stocks/" + encodeURIComponent(symbol);
+  const q = "?exchange=" + $("exchange").value;
+  $("go").disabled = true;
+  $("quote").hidden = $("chart").hidden = true;
+  $("status").textContent = "Loading " + symbol + "...";
+
+  // Independent requests: one failing must not blank the others.
+  const [quote, profile, history] = await Promise.allSettled([
+    getJson(base + "/quote" + q + "&source=yahoo"),
+    getJson(base + "/profile" + q + "&source=yahoo"),
+    getJson(base + "/history" + q + "&days=" + days),
+  ]);
+
+  if (quote.status === "fulfilled") {
+    const d = quote.value, info = profile.value || {};
+    $("name").textContent = (info.name || symbol) + " (" + d.symbol + ", " + d.exchange + ")";
+    $("price").textContent = num(d.price) + (info.currency ? " " + info.currency : "");
+    const sign = d.change > 0 ? "+" : "";
+    $("change").textContent = d.change == null ? "" : sign + num(d.change) + " (" + sign + num(d.change_percent) + "%)";
+    $("change").className = d.change >= 0 ? "up" : "down";
+    $("prev").textContent = num(d.previous_close);
+    $("volume").textContent = compact(d.volume);
+    $("sector").textContent = info.sector || "-";
+    $("cap").textContent = compact(info.market_cap);
+    $("quote").hidden = false;
+  }
+
+  const rows = history.status === "fulfilled" ? history.value.data.filter((r) => r.c != null) : [];
+  if (rows.length > 1) {
+    $("chartTitle").textContent = symbol + " daily closing price";
+    drawChart(rows);
+    $("chart").hidden = false;
+  }
+
+  $("status").textContent = quote.status === "rejected" ? quote.reason.message
+    : rows.length > 1 ? "" : "Price history is not available right now.";
+  $("go").disabled = false;
+});
+
+$("search").requestSubmit();
+</script>
+</body>
+</html>

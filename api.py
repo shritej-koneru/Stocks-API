@@ -13,7 +13,8 @@ Full-featured stock analytics API with:
 
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from pathlib import Path
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
@@ -143,11 +144,18 @@ def read_root(request: Request):
             "/api/v1/charts/{symbol}/candlestick": "Candlestick chart data",
             "/api/v1/charts/{symbol}/rsi": "RSI indicator chart",
             "/api/v1/charts/{symbol}/volume": "Volume chart data",
+            "/dashboard": "Web dashboard: quote, company details and price chart",
             "/docs": "Interactive API documentation",
             "/redoc": "ReDoc documentation"
         },
         "disclaimer": "Data scraped from public sources. Not for trading or financial advice."
     }
+
+
+# Web dashboard: one static page that calls the API endpoints below
+@app.get("/dashboard", include_in_schema=False)
+def dashboard():
+    return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
 
 
 # Health check endpoint (for UptimeRobot and Render)
